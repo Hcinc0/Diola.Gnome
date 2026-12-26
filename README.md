@@ -28,13 +28,32 @@ Accent colors require a GNOME version that exposes that setting. The dock contro
 
 ## Neo-Tactile desktop
 
-Turn on **Appearance → Neo-Tactile desktop**, then sign out and back in. GNOME Shell blurs the actual scene behind the top bar, Ubuntu Dock, Shell menus, Files, and Diola windows while their controls stay sharp. The theme also styles the overview and host GTK apps. The Shell extension targets GNOME 50. GTK 4 palette overrides use the CSS features available in Ubuntu 26.04, and GTK 3 apps receive matching controls. Sandboxed and non-GTK apps can follow their own theme.
+GNOME Shell blurs the actual scene behind the top bar, Ubuntu Dock, Shell menus, Files, and Diola windows while their controls stay sharp. The theme also styles the overview and host GTK apps. The Shell extension targets GNOME 50. GTK 4 palette overrides use the CSS features available in Ubuntu 26.04, and GTK 3 apps receive matching controls. Sandboxed and non-GTK apps can follow their own theme.
 
-Run `./diola-gnome theme status` to check the running session. After the first installation, use **Log Out** in the GNOME system menu and sign back in to load the Shell extension. The status command will then report that Neo-Tactile is active in GNOME Shell.
+### Activate and verify the live glass effect
 
-The theme switch works independently of presets. Choose the **Neo-Tactile** preset as well for the dark appearance, blue Yaru icons when available, and compact dock at the bottom shown in the preview. Neo-Tactile preserves existing GTK settings by adding its own stylesheet import.
+1. From the repository directory, run these commands in a terminal in your GNOME session.
 
-To turn off the theme, use the same switch or run `./diola-gnome theme disable`. Sign out and back in to refresh Shell and open apps. GNOME must allow user extensions for the Shell styling to appear.
+   ```sh
+   ./diola-gnome install
+   ./diola-gnome apply neo-tactile
+   ./diola-gnome theme enable
+   ```
+
+   The preset sets the dark appearance, blue Yaru icons when available, and the bottom dock shown in the preview. The theme command configures the Shell extension and adds Diola's GTK stylesheet import. In the app, the equivalent is selecting the **Neo-Tactile** preset and clicking **Apply**, then turning on **Appearance → Neo-Tactile desktop**.
+
+2. Save open work, select **Log Out** from the system menu at the top right, and sign back in. This starts the GNOME Shell session that loads the newly installed extension on Wayland.
+
+3. Open a terminal in the repository directory and verify the running theme.
+
+   ```sh
+   ./diola-gnome theme status
+   gnome-extensions info diola-neo-tactile@hcinc0.github.io
+   ```
+
+   Diola reports `Neo-Tactile is active in GNOME Shell.` and GNOME reports `State: ACTIVE`. If Diola reports that the theme is configured and asks you to sign out, complete step 2. If Diola says user extensions are turned off, open **Extensions** from the app menu and turn them on.
+
+To turn off the theme, use the same switch or run `./diola-gnome theme disable`. Sign out and back in to refresh Shell and open apps.
 
 ## Presets
 
