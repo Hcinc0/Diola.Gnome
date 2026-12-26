@@ -30,6 +30,8 @@ Accent colors require a GNOME version that exposes that setting. The dock contro
 
 Turn on **Appearance → Neo-Tactile desktop**, then sign out and back in. GNOME Shell blurs the actual scene behind the top bar, Ubuntu Dock, Shell menus, Files, and Diola windows while their controls stay sharp. The theme also styles the overview and host GTK apps. The Shell extension targets GNOME 50. GTK 4 palette overrides use the CSS features available in Ubuntu 26.04, and GTK 3 apps receive matching controls. Sandboxed and non-GTK apps can follow their own theme.
 
+Run `./diola-gnome theme status` to check the running session. After the first installation, use **Log Out** in the GNOME system menu and sign back in to load the Shell extension. The status command will then report that Neo-Tactile is active in GNOME Shell.
+
 The theme switch works independently of presets. Choose the **Neo-Tactile** preset as well for the dark appearance, blue Yaru icons when available, and compact dock at the bottom shown in the preview. Neo-Tactile preserves existing GTK settings by adding its own stylesheet import.
 
 To turn off the theme, use the same switch or run `./diola-gnome theme disable`. Sign out and back in to refresh Shell and open apps. GNOME must allow user extensions for the Shell styling to appear.

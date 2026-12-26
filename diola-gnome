@@ -24,6 +24,7 @@ INTERFACE = "org.gnome.desktop.interface"
 BACKGROUND = "org.gnome.desktop.background"
 DOCK = "org.gnome.shell.extensions.dash-to-dock"
 SHELL = "org.gnome.shell"
+SHELL_EXTENSIONS = "org.gnome.Shell.Extensions"
 THEME_UUID = "diola-neo-tactile@hcinc0.github.io"
 KEYS = {
     "color-scheme": (INTERFACE, "s"),
@@ -309,6 +310,28 @@ class NeoTheme:
                 return True
         return False
 
+    def status(self):
+        if not self.is_enabled():
+            return "Neo-Tactile is disabled."
+        if self.shell is not None and self.shell.get_boolean("disable-user-extensions"):
+            return "Neo-Tactile is configured. Turn on user extensions in GNOME to load it."
+
+        try:
+            bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+            info, = bus.call_sync(
+                SHELL_EXTENSIONS, "/org/gnome/Shell/Extensions", SHELL_EXTENSIONS,
+                "GetExtensionInfo", GLib.Variant("(s)", (THEME_UUID,)),
+                GLib.VariantType.new("(a{sv})"), Gio.DBusCallFlags.NONE, 2000, None,
+            ).unpack()
+        except GLib.Error:
+            return "Neo-Tactile is configured. GNOME Shell status is unavailable in this session."
+
+        if info.get("state") == 1:
+            return "Neo-Tactile is active in GNOME Shell."
+        if info.get("error"):
+            return f"GNOME Shell reported a Neo-Tactile error. {info['error']}"
+        return "Neo-Tactile is configured. Sign out and back in to load it into GNOME Shell."
+
     def gtk_changes(self, enabled):
         changes = {}
         for version in (3, 4):
@@ -567,7 +590,10 @@ def gui(desktop, theme):
                 self.toast(str(error))
                 return
             update_style(self)
-            self.toast("Sign out and back in to refresh the desktop theme.")
+            if row.get_active():
+                self.toast(theme.status())
+            else:
+                self.toast("Neo-Tactile is disabled. Reopen GTK apps to refresh their appearance.")
 
         def toggle_sidebar(self, _):
             self.set_sidebar_expanded(not self.rail_mark.get_visible())
@@ -829,10 +855,10 @@ def main():
             return 0
         if args.command == "theme":
             if args.action == "status":
-                print("Neo-Tactile is enabled." if theme.is_enabled() else "Neo-Tactile is disabled.")
+                print(theme.status())
             else:
                 theme.configure(args.action == "enable")
-                print("Sign out and back in to refresh the desktop theme.")
+                print(theme.status())
             return 0
 
         desktop = Desktop()
