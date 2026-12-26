@@ -1,0 +1,8 @@
+{
+  "uuid": "diola-neo-tactile@hcinc0.github.io",
+  "name": "Diola Neo-Tactile",
+  "description": "Live frosted glass for GNOME Shell, Files, and Diola",
+  "shell-version": ["50"],
+  "session-modes": ["user", "ubuntu"],
+  "url": "https://github.com/Hcinc0/Diola.Gnome"
+}

@@ -1,0 +1,861 @@
+#!/usr/bin/python3
+# Diola GNOME desktop customizer
+import argparse
+from contextlib import contextmanager
+import fcntl
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+import tempfile
+
+try:
+    from gi.repository import Gio, GLib
+except ImportError:
+    sys.exit("Install python3-gi and run Diola with /usr/bin/python3.")
+
+APP_ID = "io.github.Hcinc0.DiolaGnome"
+NAME = "Diola GNOME"
+PROGRAM = "diola-gnome"
+SIGNATURE = b"#!/usr/bin/python3\n# Diola GNOME desktop customizer\n"
+INSTALLED_SIGNATURE = b"#!/usr/bin/python3\n# Installed by Diola GNOME\n"
+INTERFACE = "org.gnome.desktop.interface"
+BACKGROUND = "org.gnome.desktop.background"
+DOCK = "org.gnome.shell.extensions.dash-to-dock"
+SHELL = "org.gnome.shell"
+THEME_UUID = "diola-neo-tactile@hcinc0.github.io"
+KEYS = {
+    "color-scheme": (INTERFACE, "s"),
+    "accent-color": (INTERFACE, "s"),
+    "gtk-theme": (INTERFACE, "s"),
+    "icon-theme": (INTERFACE, "s"),
+    "clock-show-weekday": (INTERFACE, "b"),
+    "picture-uri": (BACKGROUND, "s"),
+    "picture-uri-dark": (BACKGROUND, "s"),
+    "picture-options": (BACKGROUND, "s"),
+    "dock-position": (DOCK, "s"),
+    "dash-max-icon-size": (DOCK, "i"),
+    "dock-fixed": (DOCK, "b"),
+    "extend-height": (DOCK, "b"),
+    "autohide": (DOCK, "b"),
+    "intellihide": (DOCK, "b"),
+}
+PRESETS = {
+    "midnight": {
+        "color-scheme": "prefer-dark",
+        "accent-color": "blue",
+        "dock-position": "BOTTOM",
+        "dash-max-icon-size": 40,
+        "dock-fixed": True,
+        "extend-height": False,
+    },
+    "daylight": {
+        "color-scheme": "prefer-light",
+        "accent-color": "green",
+        "dock-position": "BOTTOM",
+        "dash-max-icon-size": 44,
+        "dock-fixed": True,
+        "extend-height": False,
+    },
+    "neo-tactile": {
+        "color-scheme": "prefer-dark",
+        "accent-color": "blue",
+        "icon-theme": "Yaru-blue-dark",
+        "dock-position": "BOTTOM",
+        "dash-max-icon-size": 42,
+        "dock-fixed": True,
+        "extend-height": False,
+    },
+}
+
+def xdg_dir(variable, fallback):
+    path = Path(os.environ.get(variable, ""))
+    return path if path.is_absolute() else Path.home() / fallback
+
+
+def write_file(path, data, mode=0o600):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as handle:
+        pending = Path(handle.name)
+        try:
+            os.fchmod(handle.fileno(), mode)
+            handle.write(data)
+            handle.close()
+            pending.replace(path)
+        finally:
+            pending.unlink(missing_ok=True)
+
+
+class Desktop:
+    def __init__(self):
+        source = Gio.SettingsSchemaSource.get_default()
+        self.schemas = {}
+        if source is not None:
+            for name in (INTERFACE, BACKGROUND, DOCK):
+                schema = source.lookup(name, True)
+                if schema is not None:
+                    self.schemas[name] = schema
+
+        if INTERFACE not in self.schemas:
+            raise RuntimeError("GNOME desktop settings are unavailable.")
+        self.settings = {
+            name: Gio.Settings.new_full(schema, None, None)
+            for name, schema in self.schemas.items()
+        }
+        self.backup = xdg_dir("XDG_STATE_HOME", ".local/state") / PROGRAM / "backup.json"
+
+    def supports(self, key):
+        schema = self.schemas.get(KEYS[key][0])
+        return schema is not None and schema.has_key(key)
+
+    def option_values(self, key):
+        schema = self.schemas[KEYS[key][0]]
+        kind, values = schema.get_key(key).get_range().unpack()
+        return values if kind == "enum" else []
+
+    def values(self):
+        return {
+            key: self.settings[schema].get_value(key).unpack()
+            for key, (schema, _) in KEYS.items()
+            if self.supports(key)
+        }
+
+    def preset(self, name):
+        settings = {
+            key: value for key, value in PRESETS[name].items() if self.supports(key)
+        }
+        icon_theme = settings.get("icon-theme")
+        if icon_theme:
+            data_dirs = [GLib.get_user_data_dir(), *GLib.get_system_data_dirs()]
+            icon_dirs = [Path.home() / ".icons", *(Path(path) / "icons" for path in data_dirs)]
+            if not any((path / icon_theme / "index.theme").is_file() for path in icon_dirs):
+                settings.pop("icon-theme")
+        return settings
+
+    def prepare(self, updates):
+        current = self.values()
+        changes = {key: value for key, value in updates.items() if current[key] != value}
+        if "color-scheme" in changes and "gtk-theme" in current:
+            theme = current["gtk-theme"].removesuffix("-dark")
+            if theme == "Yaru" or theme.startswith("Yaru-"):
+                suffix = "-dark" if changes["color-scheme"] == "prefer-dark" else ""
+                target = theme + suffix
+                data_dirs = [GLib.get_user_data_dir(), *GLib.get_system_data_dirs()]
+                theme_dirs = [Path.home() / ".themes"]
+                theme_dirs.extend(Path(item) / "themes" for item in data_dirs)
+                available = any((path / target / "gtk-3.0/gtk.css").is_file() for path in theme_dirs)
+                if available and target != current["gtk-theme"]:
+                    changes["gtk-theme"] = target
+        if "dock-fixed" in changes and not changes["dock-fixed"]:
+            for key in ("autohide", "intellihide"):
+                if key in current and not current[key]:
+                    changes[key] = True
+        if {"picture-uri", "picture-uri-dark"} & changes.keys():
+            if current.get("picture-options") == "none":
+                changes["picture-options"] = "zoom"
+        return changes
+
+    @contextmanager
+    def locked(self):
+        self.backup.parent.mkdir(parents=True, exist_ok=True)
+        with (self.backup.parent / "settings.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            yield
+
+    def read_backup(self):
+        if not self.backup.exists():
+            return {}
+        backup = json.loads(self.backup.read_text())
+        if not isinstance(backup, dict) or backup.keys() - KEYS.keys():
+            raise ValueError(f"Invalid settings backup at {self.backup}")
+        return backup
+
+    def as_variant(self, key, value):
+        schema, signature = KEYS[key]
+        expected = {"s": str, "i": int, "b": bool}[signature]
+        if type(value) is not expected:
+            raise ValueError(f"Invalid value for {key}")
+        variant = GLib.Variant(signature, value)
+        if not self.schemas[schema].get_key(key).range_check(variant):
+            raise ValueError(f"Unsupported value for {key}: {value}")
+        return variant
+
+    def check_changes(self, changes):
+        for key, value in changes.items():
+            settings = self.settings[KEYS[key][0]]
+            if not settings.is_writable(key):
+                raise RuntimeError(f"GNOME has locked the setting {key}.")
+            if value is not None:
+                self.as_variant(key, value)
+
+    def write_changes(self, changes):
+        delayed = {}
+        for key, value in changes.items():
+            name = KEYS[key][0]
+            if name not in delayed:
+                settings = Gio.Settings.new_full(self.schemas[name], None, None)
+                settings.delay()
+                delayed[name] = settings
+            settings = delayed[name]
+            if value is None:
+                settings.reset(key)
+            elif not settings.set_value(key, self.as_variant(key, value)):
+                raise RuntimeError(f"GNOME rejected the setting {key}.")
+        for settings in delayed.values():
+            settings.apply()
+        Gio.Settings.sync()
+
+        for key, value in changes.items():
+            stored = self.settings[KEYS[key][0]].get_user_value(key)
+            actual = None if stored is None else stored.unpack()
+            if actual != value:
+                raise RuntimeError(f"Could not verify {key}. Its previous value is in the backup.")
+
+    def apply(self, updates):
+        with self.locked():
+            changes = self.prepare(updates)
+            if not changes:
+                return 0
+            self.check_changes(changes)
+            backup = self.read_backup()
+            for key in changes.keys() - backup.keys():
+                value = self.settings[KEYS[key][0]].get_user_value(key)
+                backup[key] = None if value is None else value.unpack()
+            write_file(self.backup, json.dumps(backup, indent=2, sort_keys=True).encode())
+            self.write_changes(changes)
+            return len(changes)
+
+    def restore(self):
+        with self.locked():
+            backup = self.read_backup()
+            changes = {key: value for key, value in backup.items() if self.supports(key)}
+            self.check_changes(changes)
+            self.write_changes(changes)
+            pending = backup.keys() - changes.keys()
+            if pending:
+                remaining = {key: backup[key] for key in pending}
+                write_file(self.backup, json.dumps(remaining, indent=2, sort_keys=True).encode())
+            else:
+                self.backup.unlink(missing_ok=True)
+            return len(changes), len(pending)
+
+
+def gtk_modules():
+    import gi
+
+    try:
+        gi.require_version("Gtk", "4.0")
+        gi.require_version("Adw", "1")
+        from gi.repository import Adw, GdkPixbuf, Gtk
+    except (ImportError, ValueError) as error:
+        raise RuntimeError(
+            "Install gir1.2-gtk-4.0 and gir1.2-adw-1 to use the settings window."
+        ) from error
+    if not all(hasattr(module, symbol) for module, symbol in (
+        (Gtk, "FileDialog"), (Adw, "SpinRow"), (Adw, "SwitchRow")
+    )):
+        raise RuntimeError("The settings window needs GTK 4.10+ and libadwaita 1.4+.")
+    return Gtk, Adw, GdkPixbuf
+
+
+class NeoTheme:
+    assets = ("diola.css", "gtk-3.css", "gtk-4.css",
+              "shell/metadata.json", "shell/extension.js", "shell/stylesheet.css")
+    gtk_stylesheet = "diola-neo-tactile.css"
+    gtk_marker = b"/* Diola Neo-Tactile managed stylesheet */\n"
+    gtk_import = b'@import url("diola-neo-tactile.css");\n'
+    gtk_blocks = (
+        b"/* Diola Neo-Tactile */\n" + gtk_import,
+        b"/* Diola Neo-Tactile created this file */\n" + gtk_import,
+    )
+
+    def __init__(self):
+        data = xdg_dir("XDG_DATA_HOME", ".local/share")
+        self.bundle = data / PROGRAM / "theme"
+        repository = Path(__file__).resolve().parent / "theme"
+        self.source = repository if (repository / "diola.css").is_file() else self.bundle
+        self.extension = data / "gnome-shell" / "extensions" / THEME_UUID
+        self.config = xdg_dir("XDG_CONFIG_HOME", ".config")
+        source = Gio.SettingsSchemaSource.get_default()
+        schema = source.lookup(SHELL, True) if source else None
+        self.shell = Gio.Settings.new_full(schema, None, None) if schema else None
+        self.lock = xdg_dir("XDG_STATE_HOME", ".local/state") / PROGRAM / "theme.lock"
+
+    def install_bundle(self):
+        if self.source == self.bundle:
+            return
+        for asset in self.assets:
+            write_file(self.bundle / asset, (self.source / asset).read_bytes(), 0o644)
+
+    def extension_files(self):
+        if self.extension.is_symlink():
+            raise RuntimeError(f"The Neo-Tactile extension path is a symbolic link. {self.extension}")
+        if self.extension.exists():
+            metadata = self.extension / "metadata.json"
+            files = list(self.extension.iterdir())
+            if files and (not metadata.is_file() or
+                          json.loads(metadata.read_text()).get("uuid") != THEME_UUID):
+                raise RuntimeError(f"The extension path is already in use. {self.extension}")
+        return [self.extension / Path(asset).name for asset in self.assets if asset.startswith("shell/")]
+
+    def is_enabled(self):
+        if self.shell is not None and THEME_UUID in self.shell.get_strv("enabled-extensions"):
+            return True
+        for version in (3, 4):
+            css = self.config / f"gtk-{version}.0" / "gtk.css"
+            contents = css.read_bytes() if css.is_file() else b""
+            if any(block in contents for block in self.gtk_blocks):
+                return True
+        return False
+
+    def gtk_changes(self, enabled):
+        changes = {}
+        for version in (3, 4):
+            directory = self.config / f"gtk-{version}.0"
+            css = (directory / "gtk.css").resolve()
+            payload = directory / self.gtk_stylesheet
+            current = css.read_bytes() if css.is_file() else None
+            original = current or b""
+            for block in self.gtk_blocks:
+                original = original.replace(block, b"")
+            if enabled:
+                if payload.is_symlink() or (
+                    payload.exists() and not payload.read_bytes().startswith(self.gtk_marker)
+                ):
+                    raise RuntimeError(f"The GTK stylesheet path is already in use. {payload}")
+                block = self.gtk_blocks[int(current is None or self.gtk_blocks[1] in (current or b""))]
+                bom = b"\xef\xbb\xbf"
+                if original.startswith(bom):
+                    changes[css] = bom + block + original[len(bom):]
+                else:
+                    changes[css] = block + original
+                changes[payload] = self.gtk_marker + (self.source / f"gtk-{version}.css").read_bytes()
+            elif original != current and current is not None:
+                was_created = self.gtk_blocks[1] in current
+                changes[css] = None if was_created and not original else original
+        return changes
+
+    def configure(self, enabled):
+        if enabled and self.shell is None:
+            raise RuntimeError("GNOME Shell settings are unavailable.")
+        self.lock.parent.mkdir(parents=True, exist_ok=True)
+        with self.lock.open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            changes = self.gtk_changes(enabled)
+            if enabled:
+                for path in self.extension_files():
+                    changes[path] = (self.source / "shell" / path.name).read_bytes()
+
+            keys = ("enabled-extensions", "disabled-extensions")
+            old_lists = {key: self.shell.get_strv(key) for key in keys} if self.shell else {}
+            lists = {}
+            for key, values in old_lists.items():
+                if key == "disabled-extensions" and not enabled:
+                    continue
+                if key == "enabled-extensions" and enabled:
+                    next_values = values if THEME_UUID in values else [*values, THEME_UUID]
+                else:
+                    next_values = [value for value in values if value != THEME_UUID]
+                if values != next_values:
+                    if not self.shell.is_writable(key):
+                        raise RuntimeError(f"GNOME has locked {key}.")
+                    lists[key] = next_values
+
+            previous = {}
+            for path in changes:
+                if path.exists():
+                    previous[path] = (path.read_bytes(), stat.S_IMODE(path.stat().st_mode))
+                else:
+                    previous[path] = (None, 0o644)
+            written = []
+            updated = []
+            try:
+                for path, data in changes.items():
+                    if data is None:
+                        path.unlink(missing_ok=True)
+                    else:
+                        write_file(path, data, previous[path][1])
+                    written.append(path)
+                for key, values in lists.items():
+                    if not self.shell.set_strv(key, values):
+                        raise RuntimeError(f"GNOME rejected the change to {key}.")
+                    updated.append(key)
+                Gio.Settings.sync()
+                if any(self.shell.get_strv(key) != lists[key] for key in updated):
+                    raise RuntimeError("Could not verify the GNOME Shell theme setting.")
+            except (OSError, RuntimeError, GLib.Error):
+                for key in updated:
+                    self.shell.set_strv(key, old_lists[key])
+                Gio.Settings.sync()
+                for path in reversed(written):
+                    data, mode = previous[path]
+                    if data is None:
+                        path.unlink(missing_ok=True)
+                    else:
+                        write_file(path, data, mode)
+                raise
+
+    def uninstall(self):
+        self.configure(False)
+        for version in (3, 4):
+            css = self.config / f"gtk-{version}.0" / self.gtk_stylesheet
+            if not css.is_symlink() and css.is_file() and css.read_bytes().startswith(self.gtk_marker):
+                css.unlink()
+        for path in self.extension_files():
+            path.unlink(missing_ok=True)
+        for asset in self.assets:
+            (self.bundle / asset).unlink(missing_ok=True)
+        for directory in (self.extension, self.bundle / "shell", self.bundle, self.bundle.parent):
+            if directory.is_dir() and not any(directory.iterdir()):
+                directory.rmdir()
+
+
+def gui(desktop, theme):
+    Gtk, Adw, GdkPixbuf = gtk_modules()
+
+    class Preferences(Adw.ApplicationWindow):
+        def __init__(self, app):
+            super().__init__(application=app, title=NAME, default_width=840, default_height=540)
+            self.current = {}
+            self.readers = {}
+            self.writers = {}
+            self.wallpaper = None
+            self.preset_icon = None
+            self.refreshing = False
+
+            header = Adw.HeaderBar()
+            header.add_css_class("diola-header")
+            self.restore_button = Gtk.Button(label="Restore")
+            self.restore_button.add_css_class("diola-action")
+            self.restore_button.set_tooltip_text("Restore settings from before the first Diola change")
+            self.restore_button.connect("clicked", self.restore)
+            header.pack_start(self.restore_button)
+            self.apply_button = Gtk.Button(label="Apply")
+            self.apply_button.add_css_class("suggested-action")
+            self.apply_button.add_css_class("diola-action")
+            self.apply_button.add_css_class("diola-apply")
+            self.apply_button.connect("clicked", self.apply)
+            header.pack_end(self.apply_button)
+
+            self.pages = Gtk.Stack(hexpand=True)
+            self.pages.add_css_class("diola-panel")
+            self.menu_items = []
+            self.rail = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7, hexpand=False)
+            self.rail.add_css_class("diola-rail")
+            rail_header = Gtk.Box(spacing=8)
+            self.rail_mark = Gtk.Image.new_from_icon_name("preferences-desktop-appearance-symbolic")
+            self.rail_mark.set_pixel_size(21)
+            self.rail_mark.add_css_class("diola-mark")
+            rail_header.append(self.rail_mark)
+            self.rail_toggle = Gtk.Button(icon_name="go-previous-symbolic", halign=Gtk.Align.END)
+            self.rail_toggle.set_hexpand(True)
+            self.rail_toggle.add_css_class("flat")
+            self.rail_toggle.add_css_class("diola-rail-toggle")
+            self.rail_toggle.connect("clicked", self.toggle_sidebar)
+            rail_header.append(self.rail_toggle)
+            self.rail.append(rail_header)
+
+            appearance = self.add_page("appearance", "Appearance", "applications-graphics-symbolic")
+            self.theme_row = Adw.SwitchRow(
+                title="Neo-Tactile desktop",
+                subtitle="Live glass for GNOME Shell, Files, and Diola",
+                active=theme.is_enabled(),
+                sensitive=theme.shell is not None,
+            )
+            self.theme_handler = self.theme_row.connect("notify::active", self.toggle_theme)
+            appearance.add(self.theme_row)
+            self.preset_row = Adw.ComboRow(
+                title="Preset",
+                model=Gtk.StringList.new(["Custom", *(key.replace("-", " ").title() for key in PRESETS)]),
+            )
+            self.preset_row.connect("notify::selected", self.preset_selected)
+            appearance.add(self.preset_row)
+            self.combo(appearance, "color-scheme", "Style", {
+                "default": "System default", "prefer-light": "Light", "prefer-dark": "Dark",
+            })
+            if desktop.supports("accent-color"):
+                accents = desktop.option_values("accent-color")
+                self.combo(appearance, "accent-color", "Accent color", {
+                    color: color.replace("-", " ").capitalize() for color in accents
+                })
+            if desktop.supports("picture-uri") and desktop.supports("picture-uri-dark"):
+                self.wallpaper_row = Adw.ActionRow(title="Wallpaper")
+                choose = Gtk.Button(label="Choose Image…", valign=Gtk.Align.CENTER)
+                choose.connect("clicked", self.choose_wallpaper)
+                self.wallpaper_row.add_suffix(choose)
+                self.wallpaper_row.set_activatable_widget(choose)
+                appearance.add(self.wallpaper_row)
+
+            dock = self.add_page("dock", "Dock", "video-display-symbolic")
+            if desktop.supports("dock-position"):
+                self.combo(dock, "dock-position", "Position", {
+                    "LEFT": "Left", "BOTTOM": "Bottom", "RIGHT": "Right", "TOP": "Top",
+                })
+                if desktop.supports("dash-max-icon-size"):
+                    size = Adw.SpinRow.new_with_range(16, 128, 1)
+                    size.set_title("Icon size")
+
+                    def load_size(value):
+                        size.get_adjustment().configure(value, min(16, value), max(128, value), 1, 10, 0)
+
+                    self.add_control(dock, "dash-max-icon-size", size, "value",
+                                     lambda: int(size.get_value()), load_size)
+                self.toggle(dock, "dock-fixed", "Always show",
+                            "Reserve screen space for the dock")
+                self.toggle(dock, "extend-height", "Extend to screen edges")
+            else:
+                dock.set_description("Ubuntu Dock settings are unavailable in this session.")
+
+            panel = self.add_page("top-bar", "Top Bar", "preferences-system-time-symbolic")
+            self.toggle(panel, "clock-show-weekday", "Show weekday")
+
+            self.set_sidebar_expanded(True)
+            self.menu_items[0][0].set_active(True)
+            workspace = Gtk.Box(spacing=16, margin_start=20, margin_end=20,
+                                margin_top=18, margin_bottom=20)
+            workspace.append(self.rail)
+            workspace.append(self.pages)
+            content = Adw.ToolbarView()
+            content.add_top_bar(header)
+            content.set_content(workspace)
+            self.toasts = Adw.ToastOverlay(child=content)
+            self.set_content(self.toasts)
+            self.reload()
+
+        def add_page(self, name, title, icon_name):
+            page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=22, margin_start=28,
+                           margin_end=28, margin_top=27, margin_bottom=29)
+            heading = Gtk.Label(label=title, xalign=0)
+            heading.add_css_class("title-1")
+            heading.add_css_class("diola-heading")
+            page.append(heading)
+            group = Adw.PreferencesGroup()
+            group.add_css_class("diola-section")
+            page.append(group)
+            scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, child=page)
+            self.pages.add_named(scroll, name)
+
+            button = Gtk.ToggleButton(tooltip_text=title)
+            button.add_css_class("diola-nav")
+            button.update_property([Gtk.AccessibleProperty.LABEL], [title])
+            if self.menu_items:
+                button.set_group(self.menu_items[0][0])
+            item = Gtk.Box(spacing=10)
+            icon = Gtk.Image.new_from_icon_name(icon_name)
+            icon.set_pixel_size(18)
+            item.append(icon)
+            label = Gtk.Label(label=title, xalign=0)
+            item.append(label)
+            button.set_child(item)
+            button.connect("toggled", self.navigate, name)
+            self.rail.append(button)
+            self.menu_items.append((button, item, label))
+            return group
+
+        def navigate(self, button, name):
+            if button.get_active():
+                self.pages.set_visible_child_name(name)
+
+        def toggle_theme(self, row, _):
+            try:
+                theme.configure(row.get_active())
+            except (OSError, ValueError, RuntimeError, GLib.Error) as error:
+                row.handler_block(self.theme_handler)
+                row.set_active(theme.is_enabled())
+                row.handler_unblock(self.theme_handler)
+                self.toast(str(error))
+                return
+            update_style(self)
+            self.toast("Sign out and back in to refresh the desktop theme.")
+
+        def toggle_sidebar(self, _):
+            self.set_sidebar_expanded(not self.rail_mark.get_visible())
+
+        def set_sidebar_expanded(self, expanded):
+            self.rail_mark.set_visible(expanded)
+            self.rail.set_size_request(162 if expanded else -1, -1)
+            if expanded:
+                self.rail.remove_css_class("diola-compact")
+            else:
+                self.rail.add_css_class("diola-compact")
+            self.rail_toggle.set_icon_name("go-previous-symbolic" if expanded else "go-next-symbolic")
+            tooltip = "Collapse sidebar" if expanded else "Expand sidebar"
+            self.rail_toggle.set_tooltip_text(tooltip)
+            self.rail_toggle.update_property([Gtk.AccessibleProperty.LABEL], [tooltip])
+            for _, item, label in self.menu_items:
+                label.set_visible(expanded)
+                item.set_halign(Gtk.Align.START if expanded else Gtk.Align.CENTER)
+
+        def add_control(self, group, key, row, prop, reader, writer):
+            if desktop.supports(key):
+                group.add(row)
+                self.readers[key] = reader
+                self.writers[key] = writer
+                row.connect(f"notify::{prop}", self.edited)
+
+        def combo(self, group, key, title, labels):
+            if not desktop.supports(key):
+                return
+            choices = desktop.option_values(key)
+            options = [item for item in labels if item in choices]
+            options.extend(item for item in choices if item not in labels)
+            row = Adw.ComboRow(title=title, model=Gtk.StringList.new(
+                [labels.get(item, item) for item in options]
+            ))
+            self.add_control(group, key, row, "selected",
+                             lambda: options[row.get_selected()],
+                             lambda value: row.set_selected(options.index(value)))
+
+        def toggle(self, group, key, title, subtitle=""):
+            row = Adw.SwitchRow(title=title, subtitle=subtitle)
+            self.add_control(group, key, row, "active", row.get_active, row.set_active)
+
+        def reload(self):
+            self.current = desktop.values()
+            self.refreshing = True
+            for key, writer in self.writers.items():
+                writer(self.current[key])
+            self.wallpaper = None
+            self.preset_icon = None
+            if hasattr(self, "wallpaper_row"):
+                self.show_wallpaper(self.current["picture-uri"], self.current["picture-uri-dark"])
+            selected = 0
+            for index, name in enumerate(PRESETS, start=1):
+                settings = desktop.preset(name)
+                if settings and all(self.current[key] == value for key, value in settings.items()):
+                    selected = index
+                    break
+            self.preset_row.set_selected(selected)
+            self.refreshing = False
+            self.update_buttons()
+
+        def show_wallpaper(self, light, dark):
+            if light != dark:
+                label = "Separate light and dark wallpapers"
+            elif light:
+                label = Gio.File.new_for_uri(light).get_basename() or "Current wallpaper"
+            else:
+                label = "No image"
+            self.wallpaper_row.set_subtitle(label)
+
+        def update_buttons(self):
+            self.apply_button.set_sensitive(bool(self.changes()))
+            self.restore_button.set_sensitive(desktop.backup.is_file())
+
+        def changes(self):
+            changes = {}
+            for key, reader in self.readers.items():
+                value = reader()
+                if value != self.current[key]:
+                    changes[key] = value
+            if self.preset_icon is not None and self.preset_icon != self.current.get("icon-theme"):
+                changes["icon-theme"] = self.preset_icon
+            if self.wallpaper is not None:
+                for key in ("picture-uri", "picture-uri-dark"):
+                    if self.wallpaper != self.current[key]:
+                        changes[key] = self.wallpaper
+            return changes
+
+        def edited(self, *_):
+            if not self.refreshing:
+                self.preset_row.set_selected(0)
+                self.update_buttons()
+
+        def preset_selected(self, row, _):
+            index = row.get_selected()
+            if self.refreshing or not 1 <= index <= len(PRESETS):
+                return
+            self.refreshing = True
+            self.preset_icon = None
+            for key, value in desktop.preset(tuple(PRESETS)[index - 1]).items():
+                if key in self.writers:
+                    self.writers[key](value)
+                elif key == "icon-theme":
+                    self.preset_icon = value
+            self.refreshing = False
+            self.update_buttons()
+
+        def choose_wallpaper(self, _):
+            images = Gtk.FileFilter(name="Images")
+            images.add_pixbuf_formats()
+            filters = Gio.ListStore.new(Gtk.FileFilter)
+            filters.append(images)
+            dialog = Gtk.FileDialog(title="Choose Wallpaper", filters=filters, default_filter=images)
+            dialog.open(self, None, self.wallpaper_chosen)
+
+        def wallpaper_chosen(self, dialog, result):
+            try:
+                file = dialog.open_finish(result)
+            except GLib.Error as error:
+                if not error.matches(Gtk.DialogError.quark(), Gtk.DialogError.DISMISSED):
+                    self.toast(error.message)
+                return
+            path = file.get_path()
+            if not path or GdkPixbuf.Pixbuf.get_file_info(path)[0] is None:
+                self.toast("Choose a supported image saved on this computer.")
+                return
+            self.wallpaper = file.get_uri()
+            self.show_wallpaper(self.wallpaper, self.wallpaper)
+            self.update_buttons()
+
+        def toast(self, title):
+            self.toasts.add_toast(Adw.Toast(title=title))
+
+        def apply(self, _):
+            try:
+                count = desktop.apply(self.changes())
+            except (OSError, ValueError, RuntimeError, GLib.Error) as error:
+                self.toast(str(error))
+                self.update_buttons()
+                return
+            self.reload()
+            self.toast("Settings applied." if count else "Settings are already up to date.")
+
+        def restore(self, _):
+            try:
+                _, pending = desktop.restore()
+            except (OSError, ValueError, RuntimeError, GLib.Error) as error:
+                self.toast(str(error))
+                return
+            self.reload()
+            message = (
+                "Some backed-up settings are currently unavailable."
+                if pending else "Settings restored."
+            )
+            self.toast(message)
+
+    def update_style(window, _=None):
+        if window.get_application().get_style_manager().get_high_contrast():
+            window.remove_css_class("diola-neo")
+        else:
+            window.add_css_class("diola-neo")
+        if theme.is_enabled():
+            window.add_css_class("diola-live")
+        else:
+            window.remove_css_class("diola-live")
+
+    def activate(app):
+        try:
+            window = app.get_active_window()
+            if window is None:
+                window = Preferences(app)
+                style = app.get_style_manager()
+                style.set_color_scheme(Adw.ColorScheme.FORCE_DARK)
+                provider = Gtk.CssProvider()
+                provider.load_from_path(str(theme.source / "diola.css"))
+                Gtk.StyleContext.add_provider_for_display(
+                    window.get_display(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+                )
+                update_style(window)
+                style.connect_object("notify::high-contrast", update_style, window)
+            window.present()
+        except (OSError, ValueError, RuntimeError, GLib.Error) as error:
+            print(f"{PROGRAM}: {error}", file=sys.stderr)
+            startup_errors.append(error)
+            app.quit()
+
+    startup_errors = []
+    app = Adw.Application(application_id=APP_ID)
+    app.connect("activate", activate)
+    result = app.run([])
+    return 1 if startup_errors else result
+
+
+def launchers(theme, remove=False):
+    executable = xdg_dir("XDG_BIN_HOME", ".local/bin") / PROGRAM
+    desktop_file = xdg_dir("XDG_DATA_HOME", ".local/share") / "applications" / f"{APP_ID}.desktop"
+    marker = f"# Managed by {APP_ID}\n".encode()
+    for path, prefix in ((executable, INSTALLED_SIGNATURE), (desktop_file, marker)):
+        if path.is_symlink() or (path.exists() and not path.read_bytes().startswith(prefix)):
+            raise RuntimeError(f"Would overwrite or remove a file Diola does not manage: {path}")
+
+    if remove:
+        theme.uninstall()
+        desktop_file.unlink(missing_ok=True)
+        executable.unlink(missing_ok=True)
+        print(f"Removed the {NAME} application.")
+        return
+
+    gtk_modules()
+    theme.install_bundle()
+    if theme.is_enabled():
+        theme.configure(True)
+    # Desktop entries unescape the value before parsing the quoted argument.
+    command_path = str(executable)
+    if "\n" in command_path or "\r" in command_path:
+        raise ValueError("The installation path cannot contain a newline.")
+    shell_arg = "".join("\\" + character if character in '\\"$\x60' else character
+                        for character in command_path)
+    entry = GLib.KeyFile()
+    fields = {
+        "Name": NAME,
+        "Comment": "Customize your GNOME desktop",
+        "Type": "Application",
+        "Icon": "preferences-desktop-appearance",
+        "Exec": f'/usr/bin/python3 "{shell_arg.replace("%", "%%")}"',
+        "Categories": "Settings;DesktopSettings;",
+    }
+    for key, value in fields.items():
+        entry.set_string("Desktop Entry", key, value)
+    script = Path(__file__).read_bytes()
+    if script.startswith(SIGNATURE):
+        script = INSTALLED_SIGNATURE + script[len(SIGNATURE):]
+    write_file(executable, script, 0o755)
+    write_file(desktop_file, marker + entry.to_data()[0].encode(), 0o644)
+    print(f"Installed {NAME}. Open it from the applications menu or run {str(executable)!r}.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Personalize GNOME with Diola.")
+    commands = parser.add_subparsers(dest="command")
+    commands.add_parser("install", help="install for the current user")
+    commands.add_parser("uninstall", help="remove the application and launcher")
+    commands.add_parser("status", help="show current managed settings")
+    commands.add_parser("restore", help="restore the values backed up by Diola")
+    apply = commands.add_parser("apply", help="apply a built-in preset")
+    apply.add_argument("preset", choices=PRESETS)
+    apply.add_argument("--dry-run", action="store_true", help="show changes without applying them")
+    style = commands.add_parser("theme", help="manage the Neo-Tactile desktop theme")
+    style.add_argument("action", choices=("enable", "disable", "status"))
+    args = parser.parse_args()
+    if os.geteuid() == 0:
+        parser.exit(1, f"{PROGRAM}: Run this as your desktop user without sudo.\n")
+
+    try:
+        theme = NeoTheme()
+        if args.command in {"install", "uninstall"}:
+            launchers(theme, remove=args.command == "uninstall")
+            return 0
+        if args.command == "theme":
+            if args.action == "status":
+                print("Neo-Tactile is enabled." if theme.is_enabled() else "Neo-Tactile is disabled.")
+            else:
+                theme.configure(args.action == "enable")
+                print("Sign out and back in to refresh the desktop theme.")
+            return 0
+
+        desktop = Desktop()
+        if args.command == "status":
+            print(json.dumps(desktop.values(), indent=2))
+        elif args.command == "apply":
+            preset = desktop.preset(args.preset)
+            if args.dry_run:
+                print(json.dumps(desktop.prepare(preset), indent=2))
+            else:
+                print(f"Updated {desktop.apply(preset)} settings.")
+        elif args.command == "restore":
+            count, pending = desktop.restore()
+            print(f"Restored {count} settings.")
+            if pending:
+                print(f"{pending} unavailable settings are still backed up.", file=sys.stderr)
+                return 1
+        else:
+            return gui(desktop, theme)
+    except (OSError, ValueError, RuntimeError, GLib.Error) as error:
+        parser.exit(1, f"{PROGRAM}: {error}\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

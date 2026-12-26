@@ -1,0 +1,157 @@
+/* Neo-Tactile colors for host GTK 4 apps, including libadwaita. */
+@media (prefers-contrast: no-preference) {
+    window:not(.diola-neo),
+    dialog,
+    popover {
+        --accent-bg-color: #3266d4;
+        --accent-fg-color: #ffffff;
+        --accent-color: #2555ba;
+        --window-bg-color: #e8eff8;
+        --window-fg-color: #17283e;
+        --view-bg-color: #f5f8fe;
+        --view-fg-color: #17283e;
+        --headerbar-bg-color: #dce8f6;
+        --headerbar-fg-color: #17283e;
+        --headerbar-backdrop-color: #e5edf8;
+        --sidebar-bg-color: #dce7f5;
+        --sidebar-fg-color: #1d304a;
+        --sidebar-backdrop-color: #e2ebf6;
+        --card-bg-color: #f1f6fe;
+        --card-fg-color: #17283e;
+        --dialog-bg-color: #e6eff9;
+        --dialog-fg-color: #17283e;
+        --popover-bg-color: #ebf2fc;
+        --popover-fg-color: #17283e;
+        --shade-color: rgba(31, 57, 91, 0.13);
+    }
+
+    @media (prefers-color-scheme: dark) {
+        window:not(.diola-neo),
+        dialog,
+        popover {
+            --accent-bg-color: #3266d4;
+            --accent-color: #9dcaff;
+            --window-bg-color: #16263a;
+            --window-fg-color: #eef6ff;
+            --view-bg-color: #142337;
+            --view-fg-color: #eef6ff;
+            --headerbar-bg-color: #263d58;
+            --headerbar-fg-color: #f3f8ff;
+            --headerbar-backdrop-color: #22354c;
+            --sidebar-bg-color: #20344d;
+            --sidebar-fg-color: #eef6ff;
+            --sidebar-backdrop-color: #1d3047;
+            --card-bg-color: #293d57;
+            --card-fg-color: #eef6ff;
+            --dialog-bg-color: #243850;
+            --dialog-fg-color: #f3f8ff;
+            --popover-bg-color: #233750;
+            --popover-fg-color: #f3f8ff;
+            --shade-color: rgba(0, 10, 25, 0.30);
+        }
+    }
+
+    window:not(.diola-neo) headerbar {
+        background-image: linear-gradient(180deg, rgba(151, 196, 243, 0.24), transparent 92%);
+        box-shadow: inset 0 1px rgba(235, 248, 255, 0.25), 0 1px rgba(48, 91, 136, 0.26);
+    }
+
+    window:not(.diola-neo) headerbar button,
+    window:not(.diola-neo) .suggested-action,
+    window:not(.diola-neo) dropdown > button,
+    popover button {
+        border-radius: 100px;
+    }
+
+    window:not(.diola-neo) button.suggested-action,
+    window:not(.diola-neo) switch:checked {
+        color: #ffffff;
+        background-color: #3266d4;
+        box-shadow: inset 0 1px rgba(222, 243, 255, 0.40);
+    }
+
+    window:not(.diola-neo) .boxed-list,
+    popover > contents {
+        border: 1px solid rgba(115, 156, 205, 0.46);
+        border-radius: 18px;
+        box-shadow: inset 0 1px rgba(223, 242, 255, 0.26);
+    }
+
+    window:not(.diola-neo) .sidebar .navigation-sidebar {
+        padding: 8px;
+    }
+
+    window:not(.diola-neo) .navigation-sidebar > row {
+        border-radius: 12px;
+        margin: 2px 3px;
+    }
+
+    window:not(.diola-neo) .navigation-sidebar > row:selected {
+        background-color: #3266d4;
+        color: #ffffff;
+        box-shadow: inset 0 1px rgba(226, 246, 255, 0.43);
+    }
+
+    window:not(.diola-neo) .nautilus-pathbar {
+        margin-top: 5px;
+        margin-bottom: 5px;
+        background-color: rgba(120, 171, 230, 0.14);
+        border: 1px solid rgba(136, 181, 232, 0.40);
+        border-radius: 16px;
+    }
+
+    /* Nautilus marks its primary window with .view. Let Mutter's glass
+       surface show through this window and its embedded toolbars. */
+    window.view:not(.diola-neo) {
+        --window-bg-color: transparent;
+        --view-bg-color: transparent;
+        --headerbar-bg-color: transparent;
+        --headerbar-backdrop-color: transparent;
+        --sidebar-bg-color: rgba(219, 236, 255, 0.36);
+        --sidebar-backdrop-color: rgba(219, 236, 255, 0.34);
+        background-color: rgba(229, 241, 255, 0.60);
+        background-image: linear-gradient(155deg, rgba(247, 252, 255, 0.54), transparent 49%);
+        border: 1px solid rgba(243, 252, 255, 0.74);
+    }
+
+    @media (prefers-color-scheme: dark) {
+        window.view:not(.diola-neo) {
+            --sidebar-bg-color: rgba(30, 57, 91, 0.26);
+            --sidebar-backdrop-color: rgba(27, 52, 82, 0.24);
+            background-color: rgba(11, 25, 45, 0.39);
+            background-image:
+                radial-gradient(ellipse at 2% 2%, rgba(181, 221, 253, 0.29), transparent 65%),
+                linear-gradient(154deg, rgba(57, 109, 166, 0.16), rgba(11, 26, 46, 0.17));
+            border-color: rgba(213, 238, 255, 0.62);
+        }
+    }
+
+    window.view:not(.diola-neo) .view,
+    window.view:not(.diola-neo) tabview {
+        background-color: transparent;
+    }
+
+    .nautilus-grid-view gridview > child,
+    .nautilus-list-view columnview > listview > row {
+        border-radius: 12px;
+    }
+
+    .nautilus-grid-view gridview > child {
+        background-color: rgba(130, 170, 223, 0.095);
+        box-shadow: inset 0 0 0 1px rgba(149, 187, 234, 0.17);
+    }
+
+    .nautilus-grid-view gridview > child.activatable:hover {
+        background-color: rgba(92, 152, 238, 0.20);
+    }
+
+    .nautilus-grid-view gridview > child:selected,
+    .nautilus-list-view columnview > listview > row:selected {
+        background-color: rgba(73, 125, 219, 0.26);
+        box-shadow: inset 0 0 0 1px rgba(93, 160, 242, 0.62);
+    }
+
+    window:not(.diola-neo) scale highlight {
+        background-image: linear-gradient(90deg, #3266d4, #69d7f4);
+    }
+}

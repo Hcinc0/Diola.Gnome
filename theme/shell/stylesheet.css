@@ -1,0 +1,177 @@
+#panel {
+    height: 36px;
+    color: #eef7ff;
+    background-color: rgba(15, 25, 40, 0.96);
+    background-gradient-start: rgba(42, 60, 82, 0.96);
+    background-gradient-end: rgba(13, 23, 38, 0.94);
+    background-gradient-direction: vertical;
+    border-bottom: 1px solid rgba(173, 215, 249, 0.37);
+    box-shadow: inset 0 1px rgba(219, 240, 255, 0.14);
+}
+#panel#panel .panel-button {
+    color: #edf7ff;
+    border-radius: 12px;
+}
+#panel#panel .panel-button:hover,
+#panel#panel .panel-button:focus {
+    background-color: rgba(183, 219, 249, 0.21);
+}
+#panel#panel .panel-button:active,
+#panel#panel .panel-button:checked {
+    background-color: #315eb7;
+    color: white;
+    box-shadow: inset 0 1px rgba(230, 247, 255, 0.36);
+}
+#panel #panelActivities .workspace-dot {
+    background-color: #7fe6ff;
+}
+
+#panel.diola-frosted {
+    background-color: rgba(15, 25, 40, 0.26);
+    background-gradient-start: rgba(64, 96, 130, 0.34);
+    background-gradient-end: rgba(12, 27, 44, 0.31);
+    border-bottom-color: rgba(205, 235, 255, 0.50);
+}
+
+#dash#dash .dash-background,
+#dashtodockContainer #dash .dash-background {
+    background-color: rgba(18, 30, 47, 0.92);
+    background-gradient-start: rgba(49, 70, 96, 0.94);
+    background-gradient-end: rgba(15, 27, 44, 0.95);
+    background-gradient-direction: vertical;
+    border: 1px solid rgba(172, 213, 250, 0.60);
+    border-radius: 24px;
+    box-shadow: inset 0 1px rgba(238, 249, 255, 0.29);
+}
+#dash#dash .dash-background.diola-frosted,
+#dashtodockContainer #dash .dash-background.diola-frosted {
+    background-color: rgba(20, 33, 54, 0.23);
+    background-gradient-start: rgba(130, 175, 221, 0.31);
+    background-gradient-end: rgba(17, 33, 54, 0.34);
+    border-color: rgba(218, 243, 255, 0.68);
+}
+#dash#dash .dash-item-container .app-well-app:hover .overview-icon,
+#dash#dash .dash-item-container .app-well-app.focused .overview-icon,
+#dashtodockContainer #dash .dash-item-container .app-well-app:hover .overview-icon,
+#dashtodockContainer #dash .dash-item-container .app-well-app.focused .overview-icon {
+    background-color: rgba(116, 167, 240, 0.34);
+    border-radius: 15px;
+}
+#dash .app-well-app-running-dot,
+#dashtodockContainer #dash .app-well-app-running-dot {
+    background-color: #7fe6ff;
+}
+.dash-label {
+    color: #eff8ff;
+    background-color: #243650;
+    border: 1px solid #6b90b6;
+    border-radius: 12px;
+}
+
+.popup-menu .popup-menu-content,
+.popup-menu .quick-settings,
+.notification-banner,
+.modal-dialog,
+.switcher-list {
+    color: #eef7ff;
+    background-color: #1b2b42;
+    background-gradient-start: #253b54;
+    background-gradient-end: #142237;
+    background-gradient-direction: vertical;
+    border: 1px solid rgba(171, 210, 242, 0.59);
+    border-radius: 24px;
+    box-shadow: inset 0 1px rgba(225, 246, 255, 0.23);
+}
+.popup-menu .popup-menu-content.diola-frosted,
+.popup-menu .quick-settings.diola-frosted,
+.notification-banner.diola-frosted {
+    background-color: rgba(16, 28, 48, 0.30);
+    background-gradient-start: rgba(113, 157, 199, 0.30);
+    background-gradient-end: rgba(15, 30, 52, 0.42);
+    border-color: rgba(204, 236, 255, 0.67);
+}
+.popup-menu .popup-menu-item {
+    color: #edf7ff;
+    border-radius: 12px;
+}
+.popup-menu .popup-menu-item:focus,
+.popup-menu .popup-menu-item:hover,
+.popup-menu .popup-menu-item:selected {
+    background-color: #394f6c;
+    color: white;
+}
+
+.quick-settings .quick-toggle,
+.quick-settings .quick-toggle-menu-button,
+.quick-settings .icon-button,
+.quick-settings .quick-slider .icon-button {
+    background-color: #334865;
+    color: #f0f8ff;
+    border-radius: 100px;
+    box-shadow: inset 0 1px rgba(222, 243, 255, 0.19);
+}
+.quick-settings .quick-toggle:hover,
+.quick-settings .quick-toggle-menu-button:hover,
+.quick-settings .icon-button:hover {
+    background-color: #435b7a;
+}
+.quick-settings .quick-toggle:checked,
+.quick-settings .quick-toggle-menu-button:checked {
+    background-color: #3266d4;
+    color: white;
+    box-shadow: inset 0 1px rgba(218, 241, 255, 0.48);
+}
+.quick-settings .quick-toggle:checked:hover,
+.quick-settings .quick-toggle-menu-button:checked:hover {
+    background-color: #4275df;
+}
+.quick-settings .quick-toggle-has-menu .quick-toggle:ltr,
+.quick-settings .quick-toggle-has-menu .quick-toggle-menu-button:rtl {
+    border-radius: 100px 0 0 100px;
+}
+.quick-settings .quick-toggle-has-menu .quick-toggle:rtl,
+.quick-settings .quick-toggle-has-menu .quick-toggle-menu-button:ltr {
+    border-radius: 0 100px 100px 0;
+}
+.quick-settings .quick-toggle-has-menu .quick-toggle:last-child {
+    border-radius: 100px;
+}
+.quick-settings .quick-toggle-menu {
+    color: #eef7ff;
+    background-color: #22354e;
+    border-radius: 16px;
+}
+.quick-settings .slider {
+    -barlevel-active-background-color: #70dcff;
+    -barlevel-background-color: #45607d;
+    -slider-handle-border-color: #90b8e3;
+}
+
+.calendar .calendar-day.calendar-today,
+.calendar .calendar-day:selected {
+    background-color: #3266d4;
+    color: white;
+}
+.message-list .message,
+.datemenu-today-button,
+.weather-button,
+.world-clocks-button,
+.events-button {
+    color: #eef7ff;
+    background-color: #2a405a;
+    border-radius: 15px;
+}
+.search-entry {
+    color: #eef7ff;
+    background-color: #263d58;
+    border: 1px solid rgba(170, 212, 248, 0.52);
+    border-radius: 24px;
+}
+.search-entry:focus {
+    border-color: #7fe6ff;
+}
+.overview-tile:hover,
+.grid-search-result:hover,
+.switcher-list .item-box:selected {
+    background-color: rgba(82, 133, 220, 0.38);
+}
